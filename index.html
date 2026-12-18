@@ -579,7 +579,7 @@ body {
 
         <!-- 操作按鈕 -->
         <div class="it-action-row">
-            <select id="exportFormat" class="it-select" disabled>
+            <select id="exportFormat" class="it-select">
                 <option value="mergePdf">合併為單一 PDF</option>
                  <option value="zipPdf">分開為單頁 PDF (ZIP)</option>
                 <option value="zipPng">分開為單張圖片 (ZIP)</option>               
@@ -719,7 +719,7 @@ body {
         const n = allPages.length;
         if (n === 0) {
             executeBtn.textContent = '請先選取檔案';
-            exportFormat.disabled = true;
+            exportFormat.disabled = false;
             executeBtn.disabled = true;
             clearBtn.disabled = true;
             return;
