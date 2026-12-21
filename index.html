@@ -593,6 +593,30 @@ body {
 /* 預覽卡片加入 pointer 游標提示 */
 .preview-card { cursor: zoom-in; }
 
+/* 拖曳排序 */
+.preview-card.dragging {
+    opacity: 0.35;
+    outline: 2px dashed #2563eb;
+    outline-offset: 2px;
+}
+.preview-card .order-badge {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 5px;
+    background: rgba(31, 41, 55, 0.78);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+
 /* ===== RWD ===== */
 @media (max-width: 540px) {
     .it-wrapper { padding: 0 10px; margin: 16px auto 32px; }
@@ -615,10 +639,17 @@ body {
 
         <!-- 模式切換 -->
         <div class="it-mode-row">
-            <div class="seg" id="layoutSeg">
-                <button type="button" class="seg-btn" data-n="1">&#128196; 一張一頁</button>
-                <button type="button" class="seg-btn" data-n="2">&#128209; 兩張合一頁</button>
-                <button type="button" class="seg-btn" data-n="4">&#128306; 四張合一頁</button>
+            <div class="it-switch">
+                <span>每張 A4 放</span>
+                <div class="seg" id="layoutSeg">
+                    <button type="button" class="seg-btn" data-n="1" title="原尺寸，一張一頁">1</button>
+                    <button type="button" class="seg-btn" data-n="2">2</button>
+                    <button type="button" class="seg-btn" data-n="3">3</button>
+                    <button type="button" class="seg-btn" data-n="4">4</button>
+                    <button type="button" class="seg-btn" data-n="5">5</button>
+                    <button type="button" class="seg-btn" data-n="6">6</button>
+                </div>
+                <span>張</span>
             </div>
             <div class="it-switch" id="trimWrap" title="自動偵測並裁掉每頁周圍的空白，讓內容塞滿格子">
                 <span>裁掉白邊</span>
@@ -640,7 +671,7 @@ body {
         <!-- 上傳區 -->
         <div class="it-drop" id="dropZone">
             點擊選擇檔案，或將檔案拖曳到此處
-            <small>支援 圖片（JPG/PNG）、PDF，可分次加入</small>
+            <small>支援 圖片（JPG/PNG）、PDF，可分次加入；拖曳下方縮圖可調整順序</small>
         </div>
         <input type="file" id="fileInput" multiple accept="image/*,application/pdf" style="display:none;">
 
@@ -846,6 +877,59 @@ body {
     });
 
     /* ---- 循序處理（保證順序） ---- */
+    /* ---- 拖曳排序 ---- */
+    let dragCard = null;
+
+    function makeSortable(card, pageItem) {
+        card._item = pageItem;
+        card.draggable = true;
+        const ob = document.createElement('span');
+        ob.className = 'order-badge';
+        card.appendChild(ob);
+    }
+
+    // 依畫面上縮圖順序重建 allPages，並更新序號
+    function syncOrderFromDom() {
+        const cards = [...previewGrid.querySelectorAll('.preview-card')].filter(c => c._item);
+        if (cards.length === allPages.length) allPages = cards.map(c => c._item);
+        cards.forEach((c, i) => { const ob = c.querySelector('.order-badge'); if (ob) ob.textContent = i + 1; });
+    }
+
+    previewGrid.addEventListener('dragstart', e => {
+        const c = e.target.closest('.preview-card');
+        if (!c || !c._item) return;
+        dragCard = c;
+        c.classList.add('dragging');
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', '');
+    });
+
+    previewGrid.addEventListener('dragover', e => {
+        if (!dragCard) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        const t = e.target.closest('.preview-card');
+        if (!t || t === dragCard || !t._item) return;
+        const r = t.getBoundingClientRect();
+        const after = e.clientX > r.left + r.width / 2;
+        const ref = after ? t.nextSibling : t;
+        if (ref !== dragCard) previewGrid.insertBefore(dragCard, ref);
+    });
+
+    previewGrid.addEventListener('drop', e => {
+        if (dragCard) { e.preventDefault(); e.stopPropagation(); }
+    });
+
+    previewGrid.addEventListener('dragend', () => {
+        if (!dragCard) return;
+        dragCard.classList.remove('dragging');
+        dragCard = null;
+        syncOrderFromDom();
+    });
+
+    // 新增或刪除後更新序號
+    new MutationObserver(syncOrderFromDom).observe(previewGrid, { childList: true });
+
     async function handleFiles(files) {
         const list = Array.from(files).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
         if (list.length === 0) return;
@@ -874,10 +958,12 @@ body {
 
                     const card = document.createElement('div');
                     card.className = 'preview-card';
+                    makeSortable(card, pageItem);
 
                     const imgEl = document.createElement('img');
                     imgEl.src = dataUrl; 
                     imgEl.className = 'preview-img';
+                    imgEl.draggable = false;
                     card.appendChild(imgEl);
 
                     const delBtn = document.createElement('button');
@@ -928,6 +1014,7 @@ body {
                 allPages.push(pageItem);
                 const pageCard = document.createElement('div');
                 pageCard.className = 'preview-card';
+                makeSortable(pageCard, pageItem);
                 const tc = document.createElement('canvas');
                 tc.className = 'preview-canvas';
                 const sc = 120 / canvas.width;
@@ -1043,19 +1130,17 @@ body {
                 }
             }
         } else {
-            // 多頁合一：A4 直式切格（2 = 上下兩格，4 = 2×2），每格自動選擇是否旋轉 90° 以塞到最大
-            const A4_W = 595.28, A4_H = 841.89;
-            const cols = layoutN === 4 ? 2 : 1;
-            const rows = 2;
-            const cellW = A4_W / cols, cellH = A4_H / rows;
-            let page = null;
+            // 多頁合一：每張紙自動選直式或橫式 A4，格內再自動判斷是否旋轉 90°
+            // 直式格數：2→1×2、3→1×3、4→2×2、5/6→2×3；橫式則欄列互換
+            // 排列順序一律「先上下、再左右」：1 3 / 2 4
+            const A4_S = 595.28, A4_L = 841.89;
+            const GRID = { 2: [1, 2], 3: [1, 3], 4: [2, 2], 5: [2, 3], 6: [2, 3] };
 
-            for (let i = 0; i < allPages.length; i++) {
+            const prepare = async (i) => {
                 const item = allPages[i];
-                executeBtn.textContent = `處理中… ${i + 1} / ${allPages.length}`;
                 const box = trimWhite ? await getTrimBox(item) : null;
-                let entity, w, h, isPdf = item.type === 'pdf';
-
+                const isPdf = item.type === 'pdf';
+                let entity, w, h;
                 if (isPdf) {
                     let srcPdf;
                     if (loadedPdfs.has(item.file)) srcPdf = loadedPdfs.get(item.file);
@@ -1082,28 +1167,60 @@ body {
                     entity = await embedImage(outPdf, item);
                     w = item.width; h = item.height;
                 }
+                return { entity, w, h, isPdf };
+            };
 
-                // 旋轉適配：比較不轉 / 轉 90° 哪個縮放比較大
-                const scN = Math.min(cellW / w, cellH / h);
-                const scR = Math.min(cellW / h, cellH / w);
-                const rotate = scR > scN * 1.001;
-                const sc = rotate ? scR : scN;
-                const dispW = (rotate ? h : w) * sc;
-                const dispH = (rotate ? w : h) * sc;
+            // 計算某方向的排版：每格選擇轉或不轉，回傳總顯示面積與旋轉張數
+            const plan = (chunk, landscape) => {
+                const [pc, pr] = GRID[layoutN];
+                const cols = landscape ? pr : pc, rows = landscape ? pc : pr;
+                const W = landscape ? A4_L : A4_S, H = landscape ? A4_S : A4_L;
+                const cellW = W / cols, cellH = H / rows;
+                let area = 0, rots = 0;
+                const fits = chunk.map(c => {
+                    const scN = Math.min(cellW / c.w, cellH / c.h);
+                    const scR = Math.min(cellW / c.h, cellH / c.w);
+                    const rotate = scR > scN * 1.001;
+                    const sc = rotate ? scR : scN;
+                    area += c.w * c.h * sc * sc;
+                    if (rotate) rots++;
+                    return { rotate, sc };
+                });
+                return { W, H, cols, rows, cellW, cellH, area, rots, fits };
+            };
 
-                const slot = i % layoutN;
-                if (slot === 0) page = outPdf.addPage([A4_W, A4_H]);
-                const col = Math.floor(slot / rows), row = slot % rows; // 直向排列：1 3 / 2 4
-                const X = col * cellW + (cellW - dispW) / 2;
-                const Y = A4_H - (row + 1) * cellH + (cellH - dispH) / 2;
-
-                const drawMethod = isPdf ? page.drawPage : page.drawImage;
-                if (rotate) {
-                    // 順時針 90°：以左上角為基準
-                    drawMethod.call(page, entity, { x: X, y: Y + dispH, width: w * sc, height: h * sc, rotate: degrees(-90) });
-                } else {
-                    drawMethod.call(page, entity, { x: X, y: Y, width: dispW, height: dispH });
+            for (let start = 0; start < allPages.length; start += layoutN) {
+                const chunk = [];
+                const end = Math.min(start + layoutN, allPages.length);
+                for (let i = start; i < end; i++) {
+                    executeBtn.textContent = `處理中… ${i + 1} / ${allPages.length}`;
+                    chunk.push(await prepare(i));
                 }
+
+                // 面積大的優先；差不多大時選旋轉張數少的（內容較不需要轉向閱讀）
+                const P = plan(chunk, false), Lp = plan(chunk, true);
+                const useL = Lp.area > P.area * 1.01 || (Lp.area >= P.area * 0.99 && Lp.rots < P.rots);
+                const u = useL ? Lp : P;
+                const page = outPdf.addPage([u.W, u.H]);
+
+                // 最後一頁不滿時依實際張數決定每欄幾張，避免 1 4 / 2 _ / 3 _
+                const rowsUsed = Math.min(u.rows, Math.ceil(chunk.length / u.cols));
+
+                chunk.forEach((c, slot) => {
+                    const { rotate, sc } = u.fits[slot];
+                    const dispW = (rotate ? c.h : c.w) * sc;
+                    const dispH = (rotate ? c.w : c.h) * sc;
+                    const col = Math.floor(slot / rowsUsed), row = slot % rowsUsed;
+                    const X = col * u.cellW + (u.cellW - dispW) / 2;
+                    const Y = u.H - (row + 1) * u.cellH + (u.cellH - dispH) / 2;
+                    const drawMethod = c.isPdf ? page.drawPage : page.drawImage;
+                    if (rotate) {
+                        // 順時針 90°：以左上角為基準
+                        drawMethod.call(page, c.entity, { x: X, y: Y + dispH, width: c.w * sc, height: c.h * sc, rotate: degrees(-90) });
+                    } else {
+                        drawMethod.call(page, c.entity, { x: X, y: Y, width: dispW, height: dispH });
+                    }
+                });
             }
         }
         
